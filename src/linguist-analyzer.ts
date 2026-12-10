@@ -42,6 +42,11 @@ const run = promisify(execFile);
 // are data languages, which Linguist leaves out of language stats anyway.
 const GIT_CONTROL_FILES = new Set([".gitattributes", ".gitignore"]);
 
+// Linguist counts only programming and markup languages by default; SQL (data)
+// and Markdown (prose) are counted too. Its documentation rules still apply,
+// so files such as READMEs stay out.
+const GIT_ATTRIBUTES = "*.sql linguist-detectable\n*.md linguist-detectable\n";
+
 // Every diff line, context included: only the line counts from the API enter
 // the stats, so more content just gives Linguist's heuristics more to match.
 const createFileContent = ({ patch, changes }: FileData): string => {
@@ -97,6 +102,7 @@ export const runLinguist = async (files: FileData[]): Promise<ProcessedLanguageS
     const mergedFiles = mergeFilesByPath(files);
     await writeFiles(dir, mergedFiles);
     if (mergedFiles.size === 0) return [];
+    await writeFile(path.join(dir, ".gitattributes"), GIT_ATTRIBUTES);
 
     // Linguist analyzes the committed tree of a Git repository.
     const git = (...args: string[]) =>
