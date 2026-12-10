@@ -10,6 +10,10 @@ on:
 permissions:
   contents: read
 
+# Runs one at a time, so an older run cannot overwrite a newer run's stats.
+concurrency:
+  group: update-gist
+
 jobs:
   run:
     runs-on: ubuntu-latest
@@ -33,7 +37,6 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GH_TOKEN }}
           GIST_ID: ${{ vars.GIST_ID }}
-          USERNAME: ${{ github.actor }}
 
   # Re-enable this scheduled workflow on every run so GitHub does not disable it
   # after 60 days of repository inactivity.

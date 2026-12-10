@@ -2,7 +2,7 @@ import { githubRequest } from "./github-api-client";
 import { createLanguageStats } from "./language-stats";
 import { type FileData, runLinguist } from "./linguist-analyzer";
 
-const { GH_TOKEN, GIST_ID, USERNAME, DAYS } = process.env;
+const { GH_TOKEN, GIST_ID, DAYS } = process.env;
 
 // The events API serves at most 300 events, 100 per page.
 const EVENT_PAGES = 3;
@@ -177,9 +177,11 @@ const main = async () => {
   try {
     if (!GH_TOKEN) throw new Error("GH_TOKEN is not provided.");
     if (!GIST_ID) throw new Error("GIST_ID is not provided.");
-    if (!USERNAME) throw new Error("USERNAME is not provided.");
 
-    const username = USERNAME;
+    // The stats are about whoever owns the token, not whoever triggered the run.
+    const {
+      data: { login: username },
+    } = await githubRequest("GET /user");
     const days = Math.max(1, Math.min(30, Number(DAYS || 14)));
     const fromDate = new Date(Date.now() - days * 24 * 60 * 60 * 1000);
 
