@@ -38,7 +38,7 @@ jobs:
           GH_TOKEN: ${{ secrets.GH_TOKEN }}
           GIST_ID: ${{ vars.GIST_ID }}
 
-  # Re-enable this scheduled workflow on every run so GitHub does not disable it
+  # Re-enable this scheduled workflow on every scheduled run so GitHub does not disable it
   # after 60 days of repository inactivity.
   keepalive:
     if: github.event_name == 'schedule'

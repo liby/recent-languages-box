@@ -1,6 +1,5 @@
 {
   "name": "recent-languages-box",
-  "type": "module",
   "scripts": {
     "start": "bun src/index.ts",
     "lint": "oxlint",
