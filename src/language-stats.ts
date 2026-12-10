@@ -1,12 +1,12 @@
-import type { ProcessedLanguageStats } from './linguist-analyzer';
+import type { ProcessedLanguageStats } from "./linguist-analyzer";
 
 const UNITS = [
-  { symbol: 'E', value: 1e18 },
-  { symbol: 'P', value: 1e15 },
-  { symbol: 'T', value: 1e12 },
-  { symbol: 'G', value: 1e9 },
-  { symbol: 'M', value: 1e6 },
-  { symbol: 'k', value: 1e3 },
+  { symbol: "E", value: 1e18 },
+  { symbol: "P", value: 1e15 },
+  { symbol: "T", value: 1e12 },
+  { symbol: "G", value: 1e9 },
+  { symbol: "M", value: 1e6 },
+  { symbol: "k", value: 1e3 },
 ] as const;
 
 const truncateString = (str: string, maxLength: number): string => {
@@ -24,7 +24,7 @@ const formatNumber = (num: number): string => {
 };
 
 const generateBarChart = (percent: number, size: number): string => {
-  const symbols = '░▏▎▍▌▋▊▉█';
+  const symbols = "░▏▎▍▌▋▊▉█";
   const fractionComplete = Math.floor((size * 8 * percent) / 100);
   const fullBars = Math.floor(fractionComplete / 8);
 
@@ -35,14 +35,12 @@ const generateBarChart = (percent: number, size: number): string => {
   const partialBar = fractionComplete % 8;
   return (
     symbols[8].repeat(fullBars) +
-    (partialBar > 0 ? symbols[6] : '') +
+    (partialBar > 0 ? symbols[6] : "") +
     symbols[0].repeat(Math.max(0, size - fullBars - (partialBar > 0 ? 1 : 0)))
   );
 };
 
-export const createLanguageStats = (
-  languages: ProcessedLanguageStats[],
-): string => {
+export const createLanguageStats = (languages: ProcessedLanguageStats[]): string => {
   return languages
     .map(({ name, percent, additions, deletions }) => {
       const truncatedName = truncateString(name, 10).padEnd(10);
@@ -56,5 +54,5 @@ export const createLanguageStats = (
 
       return `${truncatedName} ${formatChanges} ${bar} ${percentageString}`;
     })
-    .join('\n');
+    .join("\n");
 };

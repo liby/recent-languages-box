@@ -1,6 +1,6 @@
-import { githubRequest } from './github-api-client';
-import { createLanguageStats } from './language-stats';
-import { type FileData, runLinguist } from './linguist-analyzer';
+import { githubRequest } from "./github-api-client";
+import { createLanguageStats } from "./language-stats";
+import { type FileData, runLinguist } from "./linguist-analyzer";
 
 const { GH_TOKEN, GIST_ID, USERNAME, DAYS } = process.env;
 
@@ -19,30 +19,28 @@ interface RepoCommit {
 // the latest head of each branch is kept: earlier pushes are in its history
 // unless a force push rewrote them away. The events are not strictly ordered
 // by time, so every page is read.
-const fetchBranchHeads = async (
-  username: string,
-  fromDate: Date,
-): Promise<RepoCommit[]> => {
+const fetchBranchHeads = async (username: string, fromDate: Date): Promise<RepoCommit[]> => {
   const heads = new Map<string, RepoCommit & { pushedAt: string }>();
 
   for (let page = 1; page <= EVENT_PAGES; page++) {
-    const { data: events } = await githubRequest(
-      'GET /users/{username}/events',
-      { username, per_page: PER_PAGE, page },
-    );
+    const { data: events } = await githubRequest("GET /users/{username}/events", {
+      username,
+      per_page: PER_PAGE,
+      page,
+    });
 
     for (const { type, actor, created_at, repo, payload } of events) {
-      if (type !== 'PushEvent' || actor.login !== username) continue;
+      if (type !== "PushEvent" || actor.login !== username) continue;
       if (!created_at || new Date(created_at) <= fromDate) continue;
-      if (!('head' in payload) || typeof payload.head !== 'string') continue;
-      if (!('ref' in payload) || typeof payload.ref !== 'string') continue;
-      if (!payload.ref.startsWith('refs/heads/')) continue;
+      if (!("head" in payload) || typeof payload.head !== "string") continue;
+      if (!("ref" in payload) || typeof payload.ref !== "string") continue;
+      if (!payload.ref.startsWith("refs/heads/")) continue;
 
       const key = `${repo.name}:${payload.ref}`;
       const latest = heads.get(key);
       if (latest && latest.pushedAt >= created_at) continue;
 
-      const [owner, repoName] = repo.name.split('/');
+      const [owner, repoName] = repo.name.split("/");
       heads.set(key, {
         owner,
         repo: repoName,
@@ -74,18 +72,15 @@ const listUserCommits = async (
 
     try {
       for (let page = 1; ; page++) {
-        const { data } = await githubRequest(
-          'GET /repos/{owner}/{repo}/commits',
-          {
-            owner: head.owner,
-            repo: head.repo,
-            sha: head.sha,
-            author: username,
-            since: fromDate.toISOString(),
-            per_page: PER_PAGE,
-            page,
-          },
-        );
+        const { data } = await githubRequest("GET /repos/{owner}/{repo}/commits", {
+          owner: head.owner,
+          repo: head.repo,
+          sha: head.sha,
+          author: username,
+          since: fromDate.toISOString(),
+          per_page: PER_PAGE,
+          page,
+        });
         for (const { sha, parents } of data) {
           if (parents.length <= 1 && !commits.has(sha)) {
             commits.set(sha, { owner: head.owner, repo: head.repo, sha });
@@ -110,7 +105,7 @@ const fetchCommitFiles = async (commits: RepoCommit[]): Promise<FileData[]> => {
     const batch = commits.slice(i, i + COMMIT_FETCH_CONCURRENCY);
     const results = await Promise.allSettled(
       batch.map(({ owner, repo, sha }) =>
-        githubRequest('GET /repos/{owner}/{repo}/commits/{ref}', {
+        githubRequest("GET /repos/{owner}/{repo}/commits/{ref}", {
           owner,
           repo,
           ref: sha,
@@ -119,13 +114,13 @@ const fetchCommitFiles = async (commits: RepoCommit[]): Promise<FileData[]> => {
     );
 
     results.forEach((result, index) => {
-      if (result.status === 'rejected') {
+      if (result.status === "rejected") {
         const { owner, repo, sha } = batch[index];
         console.warn(`Skipping commit ${owner}/${repo}@${sha}: ${result.reason}`);
         return;
       }
-      for (const { filename, additions, deletions, changes, patch } of result
-        .value.data.files ?? []) {
+      for (const { filename, additions, deletions, changes, patch } of result.value.data.files ??
+        []) {
         files.push({ path: filename, additions, deletions, changes, patch });
       }
     });
@@ -135,11 +130,11 @@ const fetchCommitFiles = async (commits: RepoCommit[]): Promise<FileData[]> => {
 };
 
 const updateGist = async (gistId: string, content: string) => {
-  const gist = await githubRequest('GET /gists/{gist_id}', {
+  const gist = await githubRequest("GET /gists/{gist_id}", {
     gist_id: gistId,
   });
   const filename = Object.keys(gist.data.files ?? {})[0];
-  await githubRequest('PATCH /gists/{gist_id}', {
+  await githubRequest("PATCH /gists/{gist_id}", {
     gist_id: gistId,
     files: {
       [filename]: {
@@ -148,14 +143,14 @@ const updateGist = async (gistId: string, content: string) => {
       },
     },
   });
-  console.log('Update succeeded.');
+  console.log("Update succeeded.");
 };
 
 const main = async () => {
   try {
-    if (!GH_TOKEN) throw new Error('GH_TOKEN is not provided.');
-    if (!GIST_ID) throw new Error('GIST_ID is not provided.');
-    if (!USERNAME) throw new Error('USERNAME is not provided.');
+    if (!GH_TOKEN) throw new Error("GH_TOKEN is not provided.");
+    if (!GIST_ID) throw new Error("GIST_ID is not provided.");
+    if (!USERNAME) throw new Error("USERNAME is not provided.");
 
     const username = USERNAME;
     const days = Math.max(1, Math.min(30, Number(DAYS || 14)));
@@ -173,26 +168,24 @@ const main = async () => {
     const files = await fetchCommitFiles([...commits.values()]);
     console.log(`${files.length} file changes fetched.\n`);
     if (files.length === 0) {
-      console.log('No file changes found. Skipping gist update.');
+      console.log("No file changes found. Skipping gist update.");
       return;
     }
 
     const langs = await runLinguist(files);
     if (langs.length === 0) {
-      console.log('No language detected. Skipping gist update.');
+      console.log("No language detected. Skipping gist update.");
       return;
     }
-    console.log('\nLanguage statistics:');
+    console.log("\nLanguage statistics:");
     for (const lang of langs) {
-      console.log(
-        `${lang.name}: ${lang.count} files, ${lang.additions + lang.deletions} changes`,
-      );
+      console.log(`${lang.name}: ${lang.count} files, ${lang.additions + lang.deletions} changes`);
     }
 
     const content = createLanguageStats(langs);
-    console.log('\nGenerated content:');
+    console.log("\nGenerated content:");
     console.log(content);
-    console.log('\n');
+    console.log("\n");
 
     await updateGist(GIST_ID, content);
   } catch (e) {
