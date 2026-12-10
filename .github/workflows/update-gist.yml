@@ -20,18 +20,16 @@ jobs:
       - name: Set up Bun
         uses: oven-sh/setup-bun@v2.2.0
 
-      - name: Install APT dependencies
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y cmake pkg-config libicu-dev zlib1g-dev libcurl4-openssl-dev libssl-dev ruby-dev
-
-      - name: Install GitHub Linguist
-        run: sudo gem install github-linguist
+      - name: Set up Ruby with GitHub Linguist
+        uses: ruby/setup-ruby@v1.349.0
+        with:
+          ruby-version: "4.0"
+          bundler-cache: true
 
       - name: Install dependencies
-        run: bun i
+        run: bun install --frozen-lockfile
 
-      - run: bun start
+      - run: bundle exec bun start
         env:
           GH_TOKEN: ${{ secrets.GH_TOKEN }}
           GIST_ID: ${{ vars.GIST_ID }}
