@@ -1,112 +1,137 @@
 import { githubRequest } from './github-api-client';
 import { createLanguageStats } from './language-stats';
 import { type FileData, runLinguist } from './linguist-analyzer';
-import type { GetCommitContentsResponse } from './types/commit';
-import type { PushEvent } from './types/event';
 
 const { GH_TOKEN, GIST_ID, USERNAME, DAYS } = process.env;
 
-const validateEnv = (): void => {
-  if (!GH_TOKEN) throw new Error('GH_TOKEN is not provided.');
-  if (!GIST_ID) throw new Error('GIST_ID is not provided.');
-  if (!USERNAME) throw new Error('USERNAME is not provided.');
-};
+// The events API serves at most 300 events, 100 per page.
+const EVENT_PAGES = 3;
+const PER_PAGE = 100;
+const COMMIT_FETCH_CONCURRENCY = 10;
 
-const fetchCommits = async (
-  username: string | null,
+interface RepoCommit {
+  owner: string;
+  repo: string;
+  sha: string;
+}
+
+// Push event payloads carry only the pushed head, not the pushed commits. Only
+// the latest head of each branch is kept: earlier pushes are in its history
+// unless a force push rewrote them away. The events are not strictly ordered
+// by time, so every page is read.
+const fetchBranchHeads = async (
+  username: string,
   fromDate: Date,
-): Promise<GetCommitContentsResponse[]> => {
-  if (username === null) {
-    throw new Error('USERNAME is not provided.');
+): Promise<RepoCommit[]> => {
+  const heads = new Map<string, RepoCommit & { pushedAt: string }>();
+
+  for (let page = 1; page <= EVENT_PAGES; page++) {
+    const { data: events } = await githubRequest(
+      'GET /users/{username}/events',
+      { username, per_page: PER_PAGE, page },
+    );
+
+    for (const { type, actor, created_at, repo, payload } of events) {
+      if (type !== 'PushEvent' || actor.login !== username) continue;
+      if (!created_at || new Date(created_at) <= fromDate) continue;
+      if (!('head' in payload) || typeof payload.head !== 'string') continue;
+      if (!('ref' in payload) || typeof payload.ref !== 'string') continue;
+      if (!payload.ref.startsWith('refs/heads/')) continue;
+
+      const key = `${repo.name}:${payload.ref}`;
+      const latest = heads.get(key);
+      if (latest && latest.pushedAt >= created_at) continue;
+
+      const [owner, repoName] = repo.name.split('/');
+      heads.set(key, {
+        owner,
+        repo: repoName,
+        sha: payload.head,
+        pushedAt: created_at,
+      });
+    }
+
+    if (events.length < PER_PAGE) break;
   }
 
-  const maxEvents = 300;
-  const perPage = 100;
-  const pages = Math.ceil(maxEvents / perPage);
-  const commits: GetCommitContentsResponse[] = [];
+  return [...heads.values()];
+};
 
-  for (let page = 0; page < pages; page++) {
-    const events = await githubRequest('GET /users/{username}/events', {
-      username,
-      per_page: perPage,
-      page,
-    });
-    const pushEvents = events.data.filter(
-      (event): event is PushEvent =>
-        event.type === 'PushEvent' && event.actor.login === username,
-    );
+// Lists the user's own non-merge commits reachable from each branch head, so
+// every commit of a multi-commit push counts, while commits by others (such as
+// Renovate merges the user pushed) do not. A commit on several branches or
+// repositories counts once.
+const listUserCommits = async (
+  heads: RepoCommit[],
+  username: string,
+  fromDate: Date,
+): Promise<Map<string, RepoCommit>> => {
+  const commits = new Map<string, RepoCommit>();
 
-    const recentPushEvents = pushEvents.filter(
-      ({ created_at }) => new Date(created_at) > fromDate,
-    );
-    console.log(`${recentPushEvents.length} events fetched.`);
+  for (const head of heads) {
+    // Another branch's history already listed this head's history.
+    if (commits.has(head.sha)) continue;
 
-    const newCommits = await Promise.allSettled(
-      recentPushEvents.flatMap(({ repo, payload }) => {
-        const [owner, repoName] = repo.name.split('/');
-
-        // Use payload.commits if available, otherwise fetch the head commit directly
-        if (payload.commits && Array.isArray(payload.commits)) {
-          return payload.commits
-            .filter((commit) => commit.distinct === true)
-            .map((commit) =>
-              githubRequest('GET /repos/{owner}/{repo}/commits/{ref}', {
-                owner,
-                repo: repoName,
-                ref: commit.sha,
-              }),
-            );
+    try {
+      for (let page = 1; ; page++) {
+        const { data } = await githubRequest(
+          'GET /repos/{owner}/{repo}/commits',
+          {
+            owner: head.owner,
+            repo: head.repo,
+            sha: head.sha,
+            author: username,
+            since: fromDate.toISOString(),
+            per_page: PER_PAGE,
+            page,
+          },
+        );
+        for (const { sha, parents } of data) {
+          if (parents.length <= 1 && !commits.has(sha)) {
+            commits.set(sha, { owner: head.owner, repo: head.repo, sha });
+          }
         }
-
-        // Fallback: use head SHA from payload to fetch the commit directly
-        if (payload.head) {
-          return [
-            githubRequest('GET /repos/{owner}/{repo}/commits/{ref}', {
-              owner,
-              repo: repoName,
-              ref: payload.head,
-            }),
-          ];
-        }
-
-        return [];
-      }),
-    );
-
-    commits.push(
-      ...newCommits
-        .filter((result) => result.status === 'fulfilled')
-        .map((result) => {
-          return result.value.data;
-        }),
-    );
-
-    if (recentPushEvents.length < pushEvents.length) {
-      break;
+        if (data.length < PER_PAGE) break;
+      }
+    } catch (error) {
+      console.warn(
+        `Skipping ${head.owner}/${head.repo}@${head.sha}: ${error instanceof Error ? error.message : error}`,
+      );
     }
   }
 
   return commits;
 };
 
-const processCommits = (commits: GetCommitContentsResponse[]): FileData[] => {
-  const result = commits
-    .filter((commit) => commit.parents.length <= 1)
-    .flatMap((commit) =>
-      commit.files?.map(
-        ({ filename, additions, deletions, changes, status, patch }) => ({
-          path: filename,
-          additions,
-          deletions,
-          changes,
-          status,
-          patch,
+const fetchCommitFiles = async (commits: RepoCommit[]): Promise<FileData[]> => {
+  const files: FileData[] = [];
+
+  for (let i = 0; i < commits.length; i += COMMIT_FETCH_CONCURRENCY) {
+    const batch = commits.slice(i, i + COMMIT_FETCH_CONCURRENCY);
+    const results = await Promise.allSettled(
+      batch.map(({ owner, repo, sha }) =>
+        githubRequest('GET /repos/{owner}/{repo}/commits/{ref}', {
+          owner,
+          repo,
+          ref: sha,
         }),
       ),
-    )
-    .filter((fileData) => fileData !== undefined);
+    );
 
-  return result;
+    results.forEach((result, index) => {
+      if (result.status === 'rejected') {
+        const { owner, repo, sha } = batch[index];
+        console.warn(`Skipping commit ${owner}/${repo}@${sha}: ${result.reason}`);
+        return;
+      }
+      for (const { filename, additions, deletions, changes, patch } of result
+        .value.data.files ?? []) {
+        files.push({ path: filename, additions, deletions, changes, patch });
+      }
+    });
+  }
+
+  return files;
 };
 
 const updateGist = async (gistId: string, content: string) => {
@@ -128,26 +153,35 @@ const updateGist = async (gistId: string, content: string) => {
 
 const main = async () => {
   try {
-    validateEnv();
+    if (!GH_TOKEN) throw new Error('GH_TOKEN is not provided.');
+    if (!GIST_ID) throw new Error('GIST_ID is not provided.');
+    if (!USERNAME) throw new Error('USERNAME is not provided.');
 
-    const username = USERNAME ?? null;
+    const username = USERNAME;
     const days = Math.max(1, Math.min(30, Number(DAYS || 14)));
     const fromDate = new Date(Date.now() - days * 24 * 60 * 60 * 1000);
 
     console.log(`Username: ${username}`);
     console.log(`Fetching data for the last ${days} days`);
 
-    const commits = await fetchCommits(username, fromDate);
-    console.log(`${commits.length} commits fetched.`);
-    console.log('\n');
+    const heads = await fetchBranchHeads(username, fromDate);
+    console.log(`${heads.length} pushed branches found.`);
 
-    const files = processCommits(commits);
+    const commits = await listUserCommits(heads, username, fromDate);
+    console.log(`${commits.size} commits authored by the user found.`);
+
+    const files = await fetchCommitFiles([...commits.values()]);
+    console.log(`${files.length} file changes fetched.\n`);
     if (files.length === 0) {
       console.log('No file changes found. Skipping gist update.');
       return;
     }
 
     const langs = await runLinguist(files);
+    if (langs.length === 0) {
+      console.log('No language detected. Skipping gist update.');
+      return;
+    }
     console.log('\nLanguage statistics:');
     for (const lang of langs) {
       console.log(
@@ -160,11 +194,7 @@ const main = async () => {
     console.log(content);
     console.log('\n');
 
-    if (GIST_ID) {
-      await updateGist(GIST_ID, content);
-    } else {
-      throw new Error('GIST_ID is not provided.');
-    }
+    await updateGist(GIST_ID, content);
   } catch (e) {
     console.error(e);
     process.exitCode = 1;

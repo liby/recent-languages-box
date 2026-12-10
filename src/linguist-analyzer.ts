@@ -1,14 +1,15 @@
-import { exec } from 'node:child_process';
-import { writeFile } from 'node:fs/promises';
+import { execFile } from 'node:child_process';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { promisify } from 'node:util';
 
 export interface FileData {
-  additions?: number;
-  changes?: number;
-  deletions?: number;
+  additions: number;
+  changes: number;
+  deletions: number;
   patch?: string;
   path: string;
-  status: string;
 }
 
 interface LanguageDetails {
@@ -29,139 +30,130 @@ export interface ProcessedLanguageStats {
   count: number;
 }
 
-const runCommand = (command: string): Promise<string> =>
-  new Promise((resolve, reject) => {
-    console.debug(`run > ${command}`);
-    const child = exec(command);
-    let stdout = '';
-    let stderr = '';
+interface MergedFile {
+  additions: number;
+  deletions: number;
+  content: string[];
+}
 
-    if (child.stdout) {
-      child.stdout.on('data', (data) => {
-        stdout += data;
-      });
-    }
+const run = promisify(execFile);
 
-    if (child.stderr) {
-      child.stderr.on('data', (data) => {
-        stderr += data;
-      });
-    }
+// These files would change how Git and Linguist treat the other files. Both
+// are data languages, which Linguist leaves out of language stats anyway.
+const GIT_CONTROL_FILES = new Set(['.gitattributes', '.gitignore']);
 
-    child.on('close', (code) => {
-      console.debug(`exited with code ${code}`);
-      return code === 0 ? resolve(stdout) : reject(stderr);
-    });
-  });
-
-const runCommandWithRetry = async (
-  command: string,
-  retries = 3,
-): Promise<string> => {
-  for (let i = 0; i < retries; i++) {
-    try {
-      return await runCommand(command);
-    } catch (error) {
-      if (i === retries - 1) throw error;
-      console.warn(
-        `Command failed, retrying (${i + 1}/${retries}): ${command}`,
-      );
-      await new Promise((resolve) => setTimeout(resolve, 1000)); // 等待1秒后重试
-    }
-  }
-  throw new Error(`Command failed after ${retries} retries: ${command}`);
-};
-
-const createDummyText = (count: number): string => {
-  return '\n'.repeat(count);
-};
-
-const createFileContent = (fileData: FileData): string => {
-  if (fileData.patch) {
-    return fileData.patch
+// Every diff line, context included: only the line counts from the API enter
+// the stats, so more content just gives Linguist's heuristics more to match.
+const createFileContent = ({ patch, changes }: FileData): string => {
+  if (patch) {
+    return patch
       .split('\n')
-      .filter((line) => /^[-+]/.test(line))
+      .filter((line) => /^[-+ ]/.test(line))
       .map((line) => line.substring(1))
       .join('\n');
   }
-  return fileData.changes ? createDummyText(fileData.changes) : '';
+  // Without a patch (binary or very large diffs) Linguist can still detect the
+  // language from the path, as long as the file is not empty.
+  return '\n'.repeat(changes);
+};
+
+// Changes to the same path are merged into one file so each file keeps its
+// real path, which Linguist's vendored, generated, and documentation rules
+// match against.
+const mergeFilesByPath = (files: FileData[]): Map<string, MergedFile> => {
+  const merged = new Map<string, MergedFile>();
+  for (const file of files) {
+    if (GIT_CONTROL_FILES.has(path.posix.basename(file.path))) continue;
+    const entry = merged.get(file.path) ?? {
+      additions: 0,
+      deletions: 0,
+      content: [],
+    };
+    entry.additions += file.additions;
+    entry.deletions += file.deletions;
+    entry.content.push(createFileContent(file));
+    merged.set(file.path, entry);
+  }
+  return merged;
+};
+
+const writeFiles = async (dir: string, files: Map<string, MergedFile>) => {
+  for (const [filePath, { content }] of files) {
+    const target = path.join(dir, filePath);
+    try {
+      await mkdir(path.dirname(target), { recursive: true });
+      await writeFile(target, content.join('\n'));
+    } catch (error) {
+      // A path can be a file in one repository and a directory in another.
+      console.warn(`Skipping ${filePath}: ${error}`);
+      files.delete(filePath);
+    }
+  }
 };
 
 export const runLinguist = async (
   files: FileData[],
 ): Promise<ProcessedLanguageStats[]> => {
+  const dir = await mkdtemp(path.join(tmpdir(), 'recent-languages-'));
   try {
-    await runCommand('git checkout --orphan temp && git rm -rf . && rm -rf *');
+    const mergedFiles = mergeFilesByPath(files);
+    await writeFiles(dir, mergedFiles);
+    if (mergedFiles.size === 0) return [];
 
-    const processFileData = files.map((file, index) => ({
-      ...file,
-      path: `${index}${path.extname(file.path)}`,
-    }));
+    // Linguist analyzes the committed tree of a Git repository.
+    const git = (...args: string[]) =>
+      run(
+        'git',
+        [
+          '-c',
+          'user.name=dummy',
+          '-c',
+          'user.email=dummy@github.com',
+          '-c',
+          'commit.gpgsign=false',
+          ...args,
+        ],
+        { cwd: dir },
+      );
+    await git('init', '--quiet');
+    await git('add', '--all');
+    await git('commit', '--quiet', '--no-verify', '--message', 'dummy');
 
-    const pathFileMap = processFileData.reduce<Record<string, FileData>>(
-      (acc, file) => {
-        acc[file.path] = file;
-        return acc;
-      },
-      {},
+    const { stdout } = await run(
+      'github-linguist',
+      [dir, '--breakdown', '--json'],
+      { maxBuffer: 256 * 1024 * 1024 },
     );
-
-    await Promise.all([
-      ...processFileData.map((file) =>
-        writeFile(file.path, createFileContent(file)),
-      ),
-      await runCommandWithRetry(
-        'echo "*.* linguist-detectable" > .gitattributes',
-      ),
-      await runCommandWithRetry(
-        'git config user.name "dummy" && git config user.email "dummy@github.com"',
-      ),
-    ]);
-
-    // Add files to git
-    await runCommand('git add . && git commit -m "dummy"');
-
-    // Run github-linguist
-    const stdout = await runCommand('github-linguist --breakdown --json');
     const linguistResult = JSON.parse(stdout) as LinguistResult;
 
-    // Process the language stats
     const languageStats = Object.entries(linguistResult).map(
       ([name, stats]) => {
-        const additions = stats.files.reduce(
-          (sum, filePath) => sum + (pathFileMap[filePath]?.additions ?? 0),
-          0,
-        );
-        const deletions = stats.files.reduce(
-          (sum, filePath) => sum + (pathFileMap[filePath]?.deletions ?? 0),
-          0,
-        );
+        let additions = 0;
+        let deletions = 0;
+        for (const filePath of stats.files) {
+          additions += mergedFiles.get(filePath)?.additions ?? 0;
+          deletions += mergedFiles.get(filePath)?.deletions ?? 0;
+        }
         return {
           name,
           additions,
           deletions,
           count: stats.files.length,
-          // Calculate initial percent based on the returned data
-          percent: additions + deletions, // placeholder for percent, will be recalculated
+          percent: 0,
         };
       },
     );
 
-    // Calculate total additions and deletions across all languages
     const totalChanges = languageStats.reduce(
       (sum, lang) => sum + lang.additions + lang.deletions,
       0,
     );
-
-    // Update the percent based on the total changes
     for (const lang of languageStats) {
       lang.percent = ((lang.additions + lang.deletions) / totalChanges) * 100;
     }
 
-    // Sort the language stats by the total changes
     return languageStats.sort((a, b) => b.percent - a.percent);
   } finally {
-    // Clean up
-    process.chdir('..');
+    await rm(dir, { recursive: true, force: true });
   }
 };
