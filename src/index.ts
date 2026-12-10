@@ -154,19 +154,21 @@ const fetchCommitFiles = async (commits: RepoCommit[]): Promise<FileData[]> => {
   return files;
 };
 
+// Keeps the gist's file name, and leaves the gist untouched when the stats did
+// not change.
 const updateGist = async (gistId: string, content: string) => {
-  const gist = await githubRequest("GET /gists/{gist_id}", {
+  const { data: gist } = await githubRequest("GET /gists/{gist_id}", {
     gist_id: gistId,
   });
-  const filename = Object.keys(gist.data.files ?? {})[0];
+  const [filename, file] = Object.entries(gist.files ?? {})[0] ?? [];
+  if (!filename) throw new Error(`Gist ${gistId} has no file to update.`);
+  if (file?.content === content) {
+    console.log("Stats unchanged. Skipping gist update.");
+    return;
+  }
   await githubRequest("PATCH /gists/{gist_id}", {
     gist_id: gistId,
-    files: {
-      [filename]: {
-        filename: "Bryan's Recent Coding Languages",
-        content,
-      },
-    },
+    files: { [filename]: { content } },
   });
   console.log("Update succeeded.");
 };
