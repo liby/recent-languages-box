@@ -12,15 +12,7 @@ export interface FileData {
   path: string;
 }
 
-interface LanguageDetails {
-  size: number;
-  percentage: string;
-  files: string[];
-}
-
-interface LinguistResult {
-  [language: string]: LanguageDetails;
-}
+type LinguistResult = Record<string, { files: string[] }>;
 
 export interface ProcessedLanguageStats {
   name: string;

@@ -1,10 +1,6 @@
 import type { ProcessedLanguageStats } from "./linguist-analyzer";
 
 const UNITS = [
-  { symbol: "E", value: 1e18 },
-  { symbol: "P", value: 1e15 },
-  { symbol: "T", value: 1e12 },
-  { symbol: "G", value: 1e9 },
   { symbol: "M", value: 1e6 },
   { symbol: "k", value: 1e3 },
 ] as const;

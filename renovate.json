@@ -17,8 +17,5 @@
       "matchUpdateTypes": ["lockFileMaintenance"],
       "automerge": true
     }
-  ],
-  "platformAutomerge": true,
-  "prCreation": "immediate",
-  "rangeStrategy": "auto"
+  ]
 }
