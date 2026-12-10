@@ -23,21 +23,13 @@ const formatNumber = (num: number): string => {
   return `${num}`;
 };
 
+const BAR_SYMBOLS = "░▏▎▍▌▋▊▉█";
+
 const generateBarChart = (percent: number, size: number): string => {
-  const symbols = "░▏▎▍▌▋▊▉█";
-  const fractionComplete = Math.floor((size * 8 * percent) / 100);
-  const fullBars = Math.floor(fractionComplete / 8);
-
-  if (fullBars >= size) {
-    return symbols[8].repeat(size);
-  }
-
-  const partialBar = fractionComplete % 8;
-  return (
-    symbols[8].repeat(fullBars) +
-    (partialBar > 0 ? symbols[6] : "") +
-    symbols[0].repeat(Math.max(0, size - fullBars - (partialBar > 0 ? 1 : 0)))
-  );
+  const eighths = Math.floor((size * 8 * percent) / 100);
+  const fullBars = Math.min(Math.floor(eighths / 8), size);
+  const partialBar = fullBars < size ? BAR_SYMBOLS[eighths % 8] : "";
+  return (BAR_SYMBOLS[8].repeat(fullBars) + partialBar).padEnd(size, BAR_SYMBOLS[0]);
 };
 
 export const createLanguageStats = (languages: ProcessedLanguageStats[]): string => {
