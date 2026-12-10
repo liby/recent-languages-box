@@ -20,7 +20,7 @@ interface RepoCommit {
   sha: string;
 }
 
-// Maps the items with at most `limit` calls in flight, keeping the input order.
+// Keeps the input order so the content Linguist sees for a path is the same on every run.
 const mapConcurrently = async <T, R>(
   items: T[],
   limit: number,
@@ -54,8 +54,8 @@ const fetchBranchHeads = async (username: string, fromDate: Date): Promise<RepoC
       page,
     });
 
-    for (const { type, actor, created_at, repo, payload } of events) {
-      if (type !== "PushEvent" || actor.login !== username) continue;
+    for (const { type, created_at, repo, payload } of events) {
+      if (type !== "PushEvent") continue;
       if (!created_at || new Date(created_at) <= fromDate) continue;
       if (!("head" in payload) || typeof payload.head !== "string") continue;
       if (!("ref" in payload) || typeof payload.ref !== "string") continue;
@@ -105,9 +105,6 @@ const resolveMergedHead = async (head: RepoCommit): Promise<RepoCommit> => {
   }
 };
 
-// Lists the user's own non-merge commits reachable from the head, so every
-// commit of a multi-commit push counts, while commits by others (such as
-// Renovate merges the user pushed) do not.
 const listUserCommits = async (
   head: RepoCommit,
   username: string,
@@ -136,23 +133,30 @@ const listUserCommits = async (
   return commits;
 };
 
+// A commit lists its files 300 per page, up to 3000.
+const COMMIT_FILES_PER_PAGE = 300;
+
 const fetchCommitFiles = async ({ owner, repo, sha }: RepoCommit): Promise<FileData[]> => {
+  const files: FileData[] = [];
   try {
-    const { data } = await githubRequest("GET /repos/{owner}/{repo}/commits/{ref}", {
-      owner,
-      repo,
-      ref: sha,
-    });
-    return (data.files ?? []).map(({ filename, additions, deletions, changes, patch }) => ({
-      path: filename,
-      additions,
-      deletions,
-      changes,
-      patch,
-    }));
+    for (let page = 1; ; page++) {
+      const { data } = await githubRequest("GET /repos/{owner}/{repo}/commits/{ref}", {
+        owner,
+        repo,
+        ref: sha,
+        page,
+      });
+      const pageFiles = data.files ?? [];
+      for (const { filename, additions, deletions, changes, patch } of pageFiles) {
+        files.push({ path: filename, additions, deletions, changes, patch });
+      }
+      if (pageFiles.length < COMMIT_FILES_PER_PAGE) return files;
+    }
   } catch (error) {
-    console.warn(`Skipping commit ${owner}/${repo}@${sha}: ${errorMessage(error)}`);
-    return [];
+    console.warn(
+      `Keeping ${files.length} files of commit ${owner}/${repo}@${sha}: ${errorMessage(error)}`,
+    );
+    return files;
   }
 };
 
@@ -177,7 +181,6 @@ const main = async () => {
   if (!GH_TOKEN) throw new Error("GH_TOKEN is not provided.");
   if (!GIST_ID) throw new Error("GIST_ID is not provided.");
 
-  // The stats are about whoever owns the token, not whoever triggered the run.
   const {
     data: { login: username },
   } = await githubRequest("GET /user");
@@ -207,10 +210,6 @@ const main = async () => {
 
   const files = (await mapConcurrently(commits, REQUEST_CONCURRENCY, fetchCommitFiles)).flat();
   console.log(`${files.length} file changes fetched.\n`);
-  if (files.length === 0) {
-    console.log("No file changes found. Skipping gist update.");
-    return;
-  }
 
   const langs = await runLinguist(files);
   if (langs.length === 0) {

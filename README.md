@@ -6,7 +6,7 @@
 
 Shows the share of each language in your recent GitHub commits, detected with [Linguist](https://github.com/github-linguist/linguist), and the lines added and removed per language.
 
-It counts the non-merge commits you authored in the last 14 days on the branches you pushed to, each commit once. A branch merged through a pull request counts as the commits the merge put on the base branch, so a squash or rebase merge is not counted twice. Languages are counted the way GitHub's repository language bar counts them, programming and markup languages without vendored, generated, and documentation files, plus SQL and Markdown. Other data and prose formats such as JSON and YAML are left out.
+It counts the non-merge commits you authored in the last 14 days (set `DAYS`, 1 to 30, in the workflow's `env` to change it) on the branches you pushed to, each commit once. A branch merged through a pull request counts as the commits the merge put on the base branch, so a squash or rebase merge is not counted twice. Languages are counted the way GitHub's repository language bar counts them, programming and markup languages without vendored, generated, and documentation files, plus SQL and Markdown. Other data and prose formats such as JSON and YAML are left out.
 
 ## [Preview](https://gist.github.com/liby/914dd217cecdc3bf27960be421c95850)
 
@@ -42,6 +42,8 @@ It counts the non-merge commits you authored in the last 14 days on the branches
 
    - Account permissions > Gists: Read and write
 
+   - Optional: Account permissions > Events: Read-only to include pushes to private repositories. Their language and line counts then appear in the public gist, without repository names.
+
 4. Generate and copy the token.
 
 ### 3. Set Up the Project
@@ -50,13 +52,11 @@ It counts the non-merge commits you authored in the last 14 days on the branches
 
 2. Ensure GitHub Actions are enabled for your repository.
 
-3. Go to repository **Settings** > **Security** > **Actions secrets and variables** > **Secrets**, add:
+3. Go to repository **Settings** > **Secrets and variables** > **Actions** and add:
 
-   - `GH_TOKEN`: The GitHub token generated above.
+   - On the **Secrets** tab, `GH_TOKEN`: The GitHub token generated above.
 
-4. Go to repository **Settings** > **Security** > **Actions secrets and variables** > **Variables**, add:
-
-   - `GIST_ID`: The ID of your gist (e.g., `914dd217cecdc3bf27960be421c95850` from https://gist.github.com/liby/914dd217cecdc3bf27960be421c95850)
+   - On the **Variables** tab, `GIST_ID`: The ID of your gist (e.g., `914dd217cecdc3bf27960be421c95850` from https://gist.github.com/liby/914dd217cecdc3bf27960be421c95850)
 
 ### 4. Pin the Gist to Your Profile
 
