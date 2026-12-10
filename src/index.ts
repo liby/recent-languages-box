@@ -55,6 +55,31 @@ const fetchBranchHeads = async (username: string, fromDate: Date): Promise<RepoC
   return [...heads.values()];
 };
 
+// A squash or rebase merge writes the branch's change again as new commits on
+// the base branch, so a branch whose head was merged through a pull request is
+// replaced by the merge result to count that change once. This also counts a
+// fork branch's change where it landed upstream.
+const resolveMergedHead = async (head: RepoCommit): Promise<RepoCommit> => {
+  try {
+    const { data: pulls } = await githubRequest(
+      "GET /repos/{owner}/{repo}/commits/{commit_sha}/pulls",
+      { owner: head.owner, repo: head.repo, commit_sha: head.sha },
+    );
+    const merged = pulls.find((pull) => pull.merged_at && pull.head.sha === head.sha);
+    if (!merged?.merge_commit_sha) return head;
+    return {
+      owner: merged.base.repo.owner.login,
+      repo: merged.base.repo.name,
+      sha: merged.merge_commit_sha,
+    };
+  } catch (error) {
+    console.warn(
+      `Keeping ${head.owner}/${head.repo}@${head.sha} unresolved: ${error instanceof Error ? error.message : error}`,
+    );
+    return head;
+  }
+};
+
 // Lists the user's own non-merge commits reachable from each branch head, so
 // every commit of a multi-commit push counts, while commits by others (such as
 // Renovate merges the user pushed) do not. A commit on several branches or
@@ -159,8 +184,9 @@ const main = async () => {
     console.log(`Username: ${username}`);
     console.log(`Fetching data for the last ${days} days`);
 
-    const heads = await fetchBranchHeads(username, fromDate);
-    console.log(`${heads.length} pushed branches found.`);
+    const branchHeads = await fetchBranchHeads(username, fromDate);
+    console.log(`${branchHeads.length} pushed branches found.`);
+    const heads = await Promise.all(branchHeads.map(resolveMergedHead));
 
     const commits = await listUserCommits(heads, username, fromDate);
     console.log(`${commits.size} commits authored by the user found.`);

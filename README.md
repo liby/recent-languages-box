@@ -6,7 +6,7 @@
 
 This project analyzes your recent GitHub commits using the GitHub API and [Linguist](https://github.com/github-linguist/linguist) to display the percentage of each programming language used. It also calculates the number of lines added/removed per language.
 
-It counts the non-merge commits you authored in the last 14 days on the branches you pushed to, each commit once. Languages are counted the way GitHub's repository language bar counts them: programming and markup languages only, without data and prose formats such as JSON, YAML, and Markdown, or vendored, generated, and documentation files.
+It counts the non-merge commits you authored in the last 14 days on the branches you pushed to, each commit once. A branch merged through a pull request counts as the commits the merge put on the base branch, so a squash or rebase merge is not counted twice. Languages are counted the way GitHub's repository language bar counts them: programming and markup languages only, without data and prose formats such as JSON, YAML, and Markdown, or vendored, generated, and documentation files.
 
 ## [Preview](https://gist.github.com/liby/914dd217cecdc3bf27960be421c95850)
 
@@ -36,7 +36,7 @@ It counts the non-merge commits you authored in the last 14 days on the branches
 
 3. Configure permissions:
 
-   - Repository permissions > Contents: Read-only
+   - Repository permissions > Contents: Read-only, Pull requests: Read-only
 
      - When selecting **"Public Repositories (read-only)"** no configuration is required.
 
