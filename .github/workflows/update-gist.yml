@@ -25,9 +25,9 @@ jobs:
         uses: oven-sh/setup-bun@v2.2.0
 
       - name: Set up Ruby with GitHub Linguist
-        uses: ruby/setup-ruby@v1.349.0
+        uses: ruby/setup-ruby@v1.353.0
         with:
-          ruby-version: "4.0"
+          ruby-version: "4.1"
           bundler-cache: true
 
       - name: Install dependencies
