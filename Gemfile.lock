@@ -9,7 +9,7 @@ GEM
       mini_mime (~> 1.0)
       rugged (~> 1.0)
     mini_mime (1.1.5)
-    rugged (1.9.6)
+    rugged (1.9.8)
 
 PLATFORMS
   ruby
@@ -19,11 +19,12 @@ DEPENDENCIES
   github-linguist (= 9.8.2)
 
 CHECKSUMS
+  bundler (4.1.4) sha256=06422046a19bb67b046795d744a662f01d03a7c5e8ef44afbc3431f31c8dee2f
   cgi (0.5.2) sha256=61ca30298171190fd4fa0d8018e57ada456eae9b7a2b78526debf7f0a0e6f8bb
   charlock_holmes (0.7.9) sha256=b49e8a11ce1921e2c5b65511bb864ae51720ce9bd1c336ccf0e89e6c8ae62db0
   github-linguist (9.8.2) sha256=9b5b6f3a4e2653c7d42729a3317ca996bf5c5faaf97b41de77de7b416527bce7
   mini_mime (1.1.5) sha256=8681b7e2e4215f2a159f9400b5816d85e9d8c6c6b491e96a12797e798f8bccef
-  rugged (1.9.6) sha256=c6e45250e51cdf19f6130d050e280ba8d6af475d4c76580f91377a59fe23d3c7
+  rugged (1.9.8) sha256=35cc71d1d93cef0e58fd49557ab592c8e0d9b33b835e589165a5fc5ea3654a4d
 
 BUNDLED WITH
-  4.0.20
+  4.1.4
