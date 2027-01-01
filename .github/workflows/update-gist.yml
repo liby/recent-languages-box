@@ -27,7 +27,7 @@ jobs:
       - name: Set up Ruby with GitHub Linguist
         uses: ruby/setup-ruby@v1.353.0
         with:
-          ruby-version: "4.1"
+          ruby-version: "4.1.0"
           bundler-cache: true
 
       - name: Install dependencies
